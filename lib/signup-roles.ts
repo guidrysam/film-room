@@ -87,7 +87,7 @@ export function postOnboardingPath(roles: SignupRole[]): string {
     return "/club/new";
   }
   if (roles.includes("parent") && !roles.includes("coach")) {
-    return "/game-cap";
+    return "/app/film";
   }
   return "/app";
 }

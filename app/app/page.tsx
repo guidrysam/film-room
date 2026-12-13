@@ -219,10 +219,13 @@ export default function DashboardPage() {
               for uploads — teams and roster are for organizing later.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-2 text-xs">
             <Link href="/app/film" className={ghostBtn}>
               My Film
             </Link>
+            <a href="#my-teams" className={ghostBtn}>
+              My Teams
+            </a>
             <Link href={myPlayersUrl()} className={ghostBtn}>
               My kids
             </Link>
@@ -245,56 +248,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Your teams */}
-        <section className={`${panelClass} mb-6`}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
-              Your clubs
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Link href={clubsFindUrl()} className={ghostBtn}>
-                Find a club
-              </Link>
-              <Link href={clubNewUrl()} className={ghostBtn}>
-                Create club
-              </Link>
-            </div>
-          </div>
-          {teamsLoading ? (
-            <p className="text-sm text-zinc-400">Loading…</p>
-          ) : clubs.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-4 py-5 text-center text-sm text-zinc-400">
-              Coaches and parents{" "}
-              <Link href={clubsFindUrl()} className="text-blue-300 hover:underline">
-                find a club
-              </Link>{" "}
-              or use an invite link. Parents then share film from{" "}
-              <Link href="/app/film" className="text-blue-300 hover:underline">
-                My Film
-              </Link>
-              .
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {clubs.map((club) => (
-                <li key={club.id}>
-                  <Link
-                    href={clubHubUrl(club.id)}
-                    className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-3 py-2.5 text-sm hover:bg-white/[0.04]"
-                  >
-                    <span className="font-medium text-zinc-100">{club.name}</span>
-                    <span className="text-xs text-zinc-500">Open →</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
         <section className={`${panelClass} mb-6`}>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
-              Your teams
+            <p
+              id="my-teams"
+              className="text-xs font-semibold uppercase tracking-wide text-zinc-400"
+            >
+              My Teams
             </p>
             <div className="flex items-center gap-2">
               {hasArchivedBatches ? (
@@ -327,15 +287,16 @@ export default function DashboardPage() {
                 : teams.length === 0
                   ? (
                     <>
-                      No teams yet.{" "}
-                      <Link href={clubNewUrl()} className="text-blue-300 hover:underline">
-                        Create a club
-                      </Link>{" "}
-                      or{" "}
+                      Teams are opt-in.{" "}
                       <Link href="/team/new" className="text-blue-300 hover:underline">
-                        a single team
-                      </Link>
-                      .
+                        Create a team
+                      </Link>{" "}
+                      or join with an invite link for bulk access to games and
+                      rooms. Film still lives in{" "}
+                      <Link href="/app/film" className="text-blue-300 hover:underline">
+                        My Film
+                      </Link>{" "}
+                      without a team.
                     </>
                   )
                   : "All events are archived. Use Show archived to view them."}
@@ -418,6 +379,45 @@ export default function DashboardPage() {
             </div>
           )}
         </section>
+
+        {clubs.length > 0 || !teamsLoading ? (
+          <section className={`${panelClass} mb-6`}>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
+                Clubs (optional)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Link href={clubsFindUrl()} className={ghostBtn}>
+                  Find a club
+                </Link>
+                <Link href={clubNewUrl()} className={ghostBtn}>
+                  Create club
+                </Link>
+              </div>
+            </div>
+            {clubs.length === 0 ? (
+              <p className="text-xs text-zinc-500">
+                Clubs group multiple teams. Most people only need My Teams.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {clubs.map((club) => (
+                  <li key={club.id}>
+                    <Link
+                      href={clubHubUrl(club.id)}
+                      className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm hover:bg-white/[0.04]"
+                    >
+                      <span className="font-medium text-zinc-100">
+                        {club.name}
+                      </span>
+                      <span className="text-xs text-zinc-500">Open →</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : null}
 
         {/* Recent games */}
         <section className={`${panelClass} mb-6`}>

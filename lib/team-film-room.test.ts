@@ -63,6 +63,11 @@ describe("teamFilmRoomRoute", () => {
       teamFilmRoomRoute("g1", { reelId: "reel-1" }),
       "/game/g1/room?reel=reel-1",
     );
+    assert.equal(teamFilmRoomRoute("g1", { tv: true }), "/game/g1/tv");
+    assert.equal(
+      teamFilmRoomRoute("g1", { tv: true, viewer: true }),
+      "/game/g1/tv?viewer=1",
+    );
   });
 });
 
@@ -73,11 +78,12 @@ describe("buildTeamFilmRoomNavigateUrl", () => {
       "game1",
       "vid11111111",
       true,
-      { viewer: true, reelId: "r1" },
+      { viewer: true, reelId: "r1", tv: true },
     );
     assert.match(url, /^\/room\/g-game1\?/);
     const qs = new URLSearchParams(url.split("?")[1]);
     assert.equal(qs.get("video"), "vid11111111");
+    assert.equal(qs.get("tv"), "1");
     assert.equal(qs.get("view"), "sync");
     assert.equal(qs.get("gameId"), "game1");
     assert.equal(qs.get("teamRoom"), "1");

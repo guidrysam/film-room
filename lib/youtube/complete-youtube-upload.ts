@@ -12,6 +12,7 @@ import {
   type GameCapSidecar,
 } from "@/lib/gamecap-sidecar";
 import type { FilmOrganizeKind } from "@/lib/drive/complete-inbox-upload";
+import { resolvePrivateTeamGameForCap } from "@/lib/mac/private-team-game";
 
 const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
@@ -20,6 +21,8 @@ export type CompleteYouTubeUploadInput = {
   youtubeVideoId: string;
   angleSlot: string;
   gameId?: string;
+  teamId?: string;
+  driveFileId?: string;
   fileName?: string;
   title?: string;
   organizeKind?: FilmOrganizeKind;
@@ -28,6 +31,17 @@ export type CompleteYouTubeUploadInput = {
   durationSec?: number;
   sidecar?: unknown;
   privacyStatus?: "private" | "unlisted" | "public";
+  /** True when caller is team coach/admin/owner (needed to auto-create a game). */
+  canCoachTeam?: boolean;
+};
+
+export type CompleteYouTubeUploadResult = {
+  sourceId: string;
+  marksImported: number;
+  scope: "inbox" | "game";
+  gameId?: string;
+  teamId?: string;
+  filmRoomPath?: string;
 };
 
 function parseVideoId(raw: string): string {
@@ -36,18 +50,29 @@ function parseVideoId(raw: string): string {
   return id;
 }
 
+/** Cap mac path: never public — coerce to unlisted. */
+function coerceUnlisted(
+  privacy: "private" | "unlisted" | "public" | undefined,
+): "unlisted" {
+  void privacy;
+  return "unlisted";
+}
+
 /**
  * Attach a YouTube VOD (Game Cap native upload) to My Film inbox or a game,
  * importing Main-angle sidecar marks when present.
+ * With teamId (and coach), creates a private team game when gameId is omitted.
  */
 export async function completeYouTubeUploadAdmin(
   input: CompleteYouTubeUploadInput,
-): Promise<{ sourceId: string; marksImported: number; scope: "inbox" | "game" }> {
+): Promise<CompleteYouTubeUploadResult> {
   if (!isAngleSlot(input.angleSlot)) throw new Error("INVALID_ANGLE_SLOT");
   const videoId = parseVideoId(input.youtubeVideoId);
-  const privacy = input.privacyStatus ?? "unlisted";
-  const gameId =
-    typeof input.gameId === "string" ? input.gameId.trim() : "";
+  const privacy = coerceUnlisted(input.privacyStatus);
+  const driveFileId =
+    typeof input.driveFileId === "string" && input.driveFileId.trim()
+      ? input.driveFileId.trim()
+      : undefined;
 
   const label =
     (typeof input.title === "string" && input.title.trim()
@@ -66,9 +91,17 @@ export async function completeYouTubeUploadAdmin(
         ? (input.sidecar as GameCapSidecar).recordingStartUTC!.trim()
         : undefined;
 
-  if (gameId) {
-    return attachToGame({
-      gameId,
+  const resolved = await resolvePrivateTeamGameForCap({
+    uid: input.uid,
+    teamId: input.teamId,
+    gameId: input.gameId,
+    title: label,
+    canCoachTeam: Boolean(input.canCoachTeam),
+  });
+
+  if (resolved) {
+    const attached = await attachToGame({
+      gameId: resolved.gameId,
       uid: input.uid,
       videoId,
       angleSlot: input.angleSlot,
@@ -78,7 +111,14 @@ export async function completeYouTubeUploadAdmin(
       createdByName: input.createdByName,
       durationSec: input.durationSec,
       sidecar: input.sidecar,
+      driveFileId,
     });
+    return {
+      ...attached,
+      gameId: resolved.gameId,
+      ...(resolved.teamId ? { teamId: resolved.teamId } : {}),
+      filmRoomPath: resolved.filmRoomPath,
+    };
   }
 
   return attachToInbox({
@@ -92,6 +132,7 @@ export async function completeYouTubeUploadAdmin(
     createdByName: input.createdByName,
     durationSec: input.durationSec,
     sidecar: input.sidecar,
+    driveFileId,
   });
 }
 
@@ -100,13 +141,14 @@ async function attachToInbox(opts: {
   videoId: string;
   angleSlot: string;
   label: string;
-  privacy: "private" | "unlisted" | "public";
+  privacy: "unlisted";
   recordedStart?: string;
   organizeKind?: FilmOrganizeKind;
   createdByName?: string;
   durationSec?: number;
   sidecar?: unknown;
-}): Promise<{ sourceId: string; marksImported: number; scope: "inbox" }> {
+  driveFileId?: string;
+}): Promise<CompleteYouTubeUploadResult> {
   const organizeKind: FilmOrganizeKind =
     opts.organizeKind === "practice" ||
     opts.organizeKind === "game" ||
@@ -134,6 +176,12 @@ async function attachToInbox(opts: {
     url: `https://www.youtube.com/watch?v=${encodeURIComponent(opts.videoId)}`,
     uploadedBy: opts.uid,
     createdBy: opts.uid,
+    ...(opts.driveFileId
+      ? {
+          driveFileId: opts.driveFileId,
+          storagePath: `drive:${opts.driveFileId}`,
+        }
+      : {}),
     ...(typeof opts.createdByName === "string" && opts.createdByName.trim()
       ? { createdByName: opts.createdByName.trim() }
       : {}),
@@ -166,11 +214,12 @@ async function attachToGame(opts: {
   videoId: string;
   angleSlot: string;
   label: string;
-  privacy: "private" | "unlisted" | "public";
+  privacy: "unlisted";
   recordedStart?: string;
   createdByName?: string;
   durationSec?: number;
   sidecar?: unknown;
+  driveFileId?: string;
 }): Promise<{ sourceId: string; marksImported: number; scope: "game" }> {
   const gameRef = adminFirestore.collection("games").doc(opts.gameId);
   const gameSnap = await gameRef.get();
@@ -212,6 +261,12 @@ async function attachToGame(opts: {
     youtubePrivacyStatus: opts.privacy,
     syncStatus: "unsynced",
     memberUids: [opts.uid],
+    ...(opts.driveFileId
+      ? {
+          driveFileId: opts.driveFileId,
+          storagePath: `drive:${opts.driveFileId}`,
+        }
+      : {}),
     ...(typeof opts.createdByName === "string" && opts.createdByName.trim()
       ? { createdByName: opts.createdByName.trim() }
       : {}),

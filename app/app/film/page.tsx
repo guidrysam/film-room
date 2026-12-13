@@ -432,6 +432,18 @@ export default function MyFilmPage() {
         });
       }
       await setFilmSourceReviewGame(user.uid, source.id, gameId);
+      try {
+        const { copyInboxMarksToGame } = await import(
+          "@/lib/copy-inbox-marks-to-game"
+        );
+        await copyInboxMarksToGame({
+          uid: user.uid,
+          filmSourceId: source.id,
+          gameId,
+        });
+      } catch {
+        // Review still opens; marks may be imported later via sidecar tools.
+      }
       router.push(`/game/${gameId}/review`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not open review.");
@@ -886,16 +898,20 @@ export default function MyFilmPage() {
             </p>
           ) : null}
 
-          {!youtube ? (
-            <p className="text-sm text-zinc-500">
-              Connect YouTube upload above — then Game Cap MOGO and Tripod
-              uploads appear here when you sync.
+          {!youtube && sources.length === 0 ? (
+            <p className="mb-3 text-sm text-zinc-500">
+              Connect YouTube upload above to sync Game Cap uploads from your
+              channel. Drive or Cap uploads already in My Film still show below
+              once they exist.
             </p>
-          ) : filteredSources.length === 0 ? (
+          ) : null}
+          {filteredSources.length === 0 ? (
             <div className="space-y-2 text-sm text-zinc-500">
               <p>
                 {sources.length === 0
-                  ? "No film yet. Use Sync YouTube → Highlights only (under 10 min)."
+                  ? youtube
+                    ? "No film yet. Use Sync YouTube → Highlights only (under 10 min), or upload from Game Cap."
+                    : "No film yet. Connect YouTube upload to sync, or upload from Game Cap."
                   : dateFrom || dateTo
                     ? `Nothing in ${dateFrom || "…"} → ${dateTo || "…"}. Your ${unreviewedCount} unreviewed clip${unreviewedCount === 1 ? "" : "s"} are on other days.`
                     : reviewFilter === "unreviewed" && unreviewedCount === 0

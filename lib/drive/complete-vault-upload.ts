@@ -15,10 +15,18 @@ export type CompleteVaultUploadInput = {
   angleSlot: string;
   driveFileId: string;
   fileName?: string;
+  title?: string;
   createdByName?: string;
   recordedStartTime?: string;
   durationSec?: number;
   sidecar?: unknown;
+  /** Optional YouTube id when Cap also uploaded unlisted VOD (Both destination). */
+  youtubeVideoId?: string;
+};
+
+export type CompleteVaultUploadResult = {
+  sourceId: string;
+  marksImported: number;
 };
 
 /**
@@ -27,7 +35,7 @@ export type CompleteVaultUploadInput = {
  */
 export async function completeVaultUploadAdmin(
   input: CompleteVaultUploadInput,
-): Promise<{ sourceId: string; marksImported: number }> {
+): Promise<CompleteVaultUploadResult> {
   if (!isAngleSlot(input.angleSlot)) {
     throw new Error("INVALID_ANGLE_SLOT");
   }
@@ -62,9 +70,13 @@ export async function completeVaultUploadAdmin(
 
   const sourceRef = gameRef.collection("sources").doc();
   const label =
+    (typeof input.title === "string" && input.title.trim()
+      ? input.title.trim()
+      : "") ||
     (typeof input.fileName === "string" && input.fileName.trim()
       ? input.fileName.trim()
-      : "") || labelForAngleSlot(input.angleSlot);
+      : "") ||
+    labelForAngleSlot(input.angleSlot);
 
   const recordedStart =
     typeof input.recordedStartTime === "string" && input.recordedStartTime.trim()
@@ -74,21 +86,34 @@ export async function completeVaultUploadAdmin(
         ? (input.sidecar as GameCapSidecar).recordingStartUTC!.trim()
         : undefined;
 
+  const youtubeVideoId =
+    typeof input.youtubeVideoId === "string" && input.youtubeVideoId.trim()
+      ? input.youtubeVideoId.trim()
+      : "";
+
   await sourceRef.set({
     id: sourceRef.id,
     gameId: input.gameId,
-    kind: "upload",
+    kind: youtubeVideoId ? "youtube" : "upload",
     label,
     driveFileId,
     angleSlot: input.angleSlot,
     storagePath: `drive:${driveFileId}`,
-    url: `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`,
+    url: youtubeVideoId
+      ? `https://www.youtube.com/watch?v=${encodeURIComponent(youtubeVideoId)}`
+      : `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`,
     offsetFromGameTime: 0,
     uploadOwner: "team",
     uploadedBy: input.uid,
     createdBy: input.uid,
     syncStatus: "unsynced",
     memberUids: [input.uid],
+    ...(youtubeVideoId
+      ? {
+          videoId: youtubeVideoId,
+          youtubePrivacyStatus: "unlisted",
+        }
+      : {}),
     ...(typeof input.createdByName === "string" && input.createdByName.trim()
       ? { createdByName: input.createdByName.trim() }
       : {}),

@@ -12,6 +12,7 @@ import {
   getGame,
 } from "@/lib/games";
 import { seedTeamFilmRoom } from "@/lib/team-film-room";
+import { getTeam, teamRoleFor } from "@/lib/teams";
 
 const linkBack =
   "text-sm text-zinc-400 transition hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-sm";
@@ -36,7 +37,12 @@ function TeamFilmRoomPageInner() {
         setError("Game not found.");
         return;
       }
-      if (!canViewGame(game, user.uid)) {
+      let teamRole = null;
+      if (game.teamId) {
+        const team = await getTeam(game.teamId);
+        if (team) teamRole = teamRoleFor(team, user.uid);
+      }
+      if (!canViewGame(game, user.uid, teamRole)) {
         setError("You do not have access to this game.");
         return;
       }

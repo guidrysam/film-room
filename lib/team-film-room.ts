@@ -35,13 +35,14 @@ export function gameIdFromTeamFilmRoomId(roomId: string): string | null {
 /** Entry route that loads sources/events and seeds RTDB before redirecting. */
 export function teamFilmRoomRoute(
   gameId: string,
-  opts?: { viewer?: boolean; reelId?: string },
+  opts?: { viewer?: boolean; reelId?: string; tv?: boolean },
 ): string {
   const params = new URLSearchParams();
   if (opts?.viewer) params.set("viewer", "1");
   if (opts?.reelId?.trim()) params.set("reel", opts.reelId.trim());
+  const base = opts?.tv ? `/game/${gameId}/tv` : `/game/${gameId}/room`;
   const q = params.toString();
-  return q ? `/game/${gameId}/room?${q}` : `/game/${gameId}/room`;
+  return q ? `${base}?${q}` : base;
 }
 
 export function buildTeamFilmRoomNavigateUrl(
@@ -49,7 +50,7 @@ export function buildTeamFilmRoomNavigateUrl(
   gameId: string,
   primaryVideoId: string,
   multi: boolean,
-  opts?: { viewer?: boolean; reelId?: string },
+  opts?: { viewer?: boolean; reelId?: string; tv?: boolean },
 ): string {
   const qs = new URLSearchParams();
   qs.set("video", primaryVideoId);
@@ -58,6 +59,7 @@ export function buildTeamFilmRoomNavigateUrl(
   qs.set("teamRoom", "1");
   if (opts?.viewer) qs.set("viewer", "1");
   if (opts?.reelId?.trim()) qs.set("reel", opts.reelId.trim());
+  if (opts?.tv) qs.set("tv", "1");
   return `/room/${roomId}?${qs.toString()}`;
 }
 
@@ -172,6 +174,8 @@ export type SeedTeamFilmRoomInput = {
   uid?: string;
   asViewer?: boolean;
   reelId?: string;
+  /** Lean-back Film Room TV chrome on the room page. */
+  tv?: boolean;
 };
 
 export type SeedTeamFilmRoomResult = {
@@ -236,6 +240,7 @@ export async function seedTeamFilmRoom(
   const url = buildTeamFilmRoomNavigateUrl(roomId, gameId, primary.videoId, multi, {
     viewer: input.asViewer,
     reelId: input.reelId,
+    tv: input.tv,
   });
 
   return { roomId, url };

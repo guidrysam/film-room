@@ -39,6 +39,7 @@ import {
 } from "@/lib/team-film-room";
 import { useAuth } from "@/components/AuthProvider";
 import CoachFilmSessionStream from "@/components/CoachFilmSessionStream";
+import RoomChat from "@/components/RoomChat";
 import {
   FILM_ROOM_TELESTRATOR_CLEAR_EVENT,
   type FilmRoomTelestratorClearDetail,
@@ -1901,6 +1902,8 @@ function RoomContent() {
   /** Watch together: marks come from Review; room is view-only for marking. */
   const teamRoomMode =
     searchParams.get("teamRoom") === "1" || isTeamFilmRoomId(roomId);
+  /** Lean-back invited TV chrome (same ACL as Watch together). */
+  const tvMode = searchParams.get("tv") === "1";
   const debugUiEnabled = isDebugUiEnabled(searchParams.get("debug"));
   /** Normalized 11-char id from `?video=` (URLs like /live/…, watch?v=…, youtu.be/…, or raw id). */
   const videoIdFromUrl = useMemo(() => {
@@ -8091,9 +8094,17 @@ function RoomContent() {
           ) : null}
         </div>
       ) : null}
-      <div className="flex min-h-screen flex-col px-4 py-6 text-zinc-50">
+      <div
+        className={`flex min-h-screen flex-col text-zinc-50 ${
+          tvMode ? "bg-black px-3 py-3 sm:px-6 sm:py-4" : "px-4 py-6"
+        }`}
+      >
         <div className="mb-4 flex items-center justify-between gap-3">
-          {isHost && !teamRoomMode ? (
+          {tvMode ? (
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+              Film Room TV
+            </p>
+          ) : isHost && !teamRoomMode ? (
             <button
               type="button"
               onClick={() => navigateRoomView("clip")}
@@ -8105,7 +8116,7 @@ function RoomContent() {
             <p className="text-xs text-zinc-500">Watch together</p>
           )}
           <div className="flex min-w-0 items-center gap-2">
-            {isHost && !teamRoomMode ? (
+            {isHost && !teamRoomMode && !tvMode ? (
             <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] p-1">
               <button
                 type="button"
@@ -8132,11 +8143,17 @@ function RoomContent() {
             </div>
             ) : null}
             <span className="text-sm font-semibold text-zinc-100">
-              {teamRoomMode || !isHost ? "Watch together" : "Film Room"}
+              {tvMode
+                ? "TV"
+                : teamRoomMode || !isHost
+                  ? "Watch together"
+                  : "Film Room"}
             </span>
-            <span className="rounded-md bg-blue-600/35 px-2 py-0.5 text-[11px] font-semibold text-blue-100">
-              {isHost ? "Host" : "Viewer"}
-            </span>
+            {!tvMode ? (
+              <span className="rounded-md bg-blue-600/35 px-2 py-0.5 text-[11px] font-semibold text-blue-100">
+                {isHost ? "Host" : "Viewer"}
+              </span>
+            ) : null}
             {isLiveSource ? (
               <span className="rounded-md border border-red-500/50 bg-red-950/50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-red-100">
                 Live
@@ -8144,7 +8161,10 @@ function RoomContent() {
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {isHost && user && (teamRoomMode || roomViewMode === "sync") ? (
+            {isHost &&
+            user &&
+            !tvMode &&
+            (teamRoomMode || roomViewMode === "sync") ? (
               <CoachFilmSessionStream
                 roomId={roomId}
                 gameId={gameIdFromUrl}
@@ -8152,6 +8172,14 @@ function RoomContent() {
                 currentUid={user.uid}
                 displayName={user.displayName}
               />
+            ) : null}
+            {tvMode && gameIdFromUrl ? (
+              <Link
+                href={`/game/${gameIdFromUrl}`}
+                className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.08]"
+              >
+                Exit TV
+              </Link>
             ) : null}
             {showGoLiveControls ? (
               <>
@@ -9447,6 +9475,13 @@ function RoomContent() {
             </div>
           </div>
         </div>
+      ) : null}
+      {user && roomId && !cleanMode ? (
+        <RoomChat
+          roomId={roomId}
+          uid={user.uid}
+          displayName={user.displayName}
+        />
       ) : null}
       </>
     );
@@ -11289,6 +11324,13 @@ iframeClassName="h-full w-full border-0"
         initialTime={uiPlaybackTime ?? roomState.currentTime ?? 0}
         initialPlaying={roomState.isPlaying}
         exportBaseName={`film-room-${roomId}`}
+      />
+    ) : null}
+    {user && roomId && !cleanMode ? (
+      <RoomChat
+        roomId={roomId}
+        uid={user.uid}
+        displayName={user.displayName}
       />
     ) : null}
     </>

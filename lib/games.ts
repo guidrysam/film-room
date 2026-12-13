@@ -101,6 +101,11 @@ export type GameVideoSource = {
   youtubePrivacyStatus?: "private" | "unlisted" | "public";
   /** Whether YouTube allows embedding this video (from status.embeddable). */
   youtubeEmbeddable?: boolean;
+  /**
+   * Soft hide from Film Room index / Watch together / TV.
+   * Parent YouTube (and Drive archive) stay untouched. Absent = visible.
+   */
+  indexVisibility?: "visible" | "hidden";
   syncStatus?: "unsynced" | "clock_synced" | "manually_synced" | "audio_synced";
   syncConfidence?: "low" | "medium" | "high";
   recordedStartTime?: string;
@@ -109,6 +114,18 @@ export type GameVideoSource = {
   uploadedAt?: Timestamp | null;
   createdAt?: Timestamp | null;
 };
+
+/** True unless explicitly hidden from the Film Room index. */
+export function isGameSourceIndexed(source: GameVideoSource): boolean {
+  return source.indexVisibility !== "hidden";
+}
+
+/** Drop soft-hidden sources (Watch together, TV, public playable counts). */
+export function filterIndexedGameSources(
+  sources: GameVideoSource[],
+): GameVideoSource[] {
+  return sources.filter(isGameSourceIndexed);
+}
 
 export type GameTimelineEventType =
   | "coach_mark"
@@ -1054,6 +1071,9 @@ function parseSource(
     ...(typeof raw.youtubeEmbeddable === "boolean"
       ? { youtubeEmbeddable: raw.youtubeEmbeddable }
       : {}),
+    ...(raw.indexVisibility === "visible" || raw.indexVisibility === "hidden"
+      ? { indexVisibility: raw.indexVisibility }
+      : {}),
     ...(raw.syncStatus === "unsynced" ||
     raw.syncStatus === "clock_synced" ||
     raw.syncStatus === "manually_synced" ||
@@ -1367,6 +1387,57 @@ export type GameSourceSyncPatch = {
   syncStatus?: GameVideoSource["syncStatus"];
   syncConfidence?: GameVideoSource["syncConfidence"];
 };
+
+/**
+ * Hide or restore a source in the Film Room index without deleting YouTube/Drive.
+ */
+export async function updateGameSourceIndexVisibility(
+  gameId: string,
+  sourceId: string,
+  indexVisibility: "visible" | "hidden",
+): Promise<void> {
+  await updateDoc(doc(sourcesCol(gameId), sourceId), {
+    indexVisibility,
+  });
+}
+
+/**
+ * Set the playable YouTube id on a source (restore from Drive → unlisted upload).
+ * Keeps driveFileId as archive; flips kind to youtube when a video id is set.
+ */
+export async function updateGameSourcePlaybackVideo(
+  gameId: string,
+  sourceId: string,
+  patch: {
+    videoId: string;
+    youtubePrivacyStatus?: "private" | "unlisted" | "public";
+    youtubeEmbeddable?: boolean;
+  },
+): Promise<void> {
+  const videoId = patch.videoId.trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+    throw new Error("Invalid YouTube video id.");
+  }
+  const privacy = patch.youtubePrivacyStatus ?? "unlisted";
+  await updateDoc(doc(sourcesCol(gameId), sourceId), {
+    kind: "youtube",
+    videoId,
+    youtubePrivacyStatus: privacy,
+    youtubeEmbeddable: patch.youtubeEmbeddable ?? true,
+    url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+  });
+}
+
+/** Drop Drive archive id from a source (prune). Playback YouTube id is unchanged. */
+export async function clearGameSourceDriveArchive(
+  gameId: string,
+  sourceId: string,
+): Promise<void> {
+  await updateDoc(doc(sourcesCol(gameId), sourceId), {
+    driveFileId: deleteField(),
+    storagePath: deleteField(),
+  });
+}
 
 /** Attach or clear the YouTube AI proxy id on a vault (Drive) source. */
 export async function updateGameSourceAiProxy(

@@ -54,7 +54,7 @@ import {
   type HighlightMoment,
 } from "@/lib/highlight-draft";
 import { gameSourceToVideoAngle } from "@/lib/video-angle";
-import { gameCapUrl, watchTogetherUrl } from "@/lib/team-routes";
+import { filmRoomTvUrl, gameCapUrl, watchTogetherUrl } from "@/lib/team-routes";
 import AngleMatchSync from "@/components/AngleMatchSync";
 import MatchScoreboardOverlay from "@/components/MatchScoreboardOverlay";
 import VideoTransport from "@/components/VideoTransport";
@@ -1186,7 +1186,12 @@ export default function GameReview({
           <div className="flex flex-wrap items-center gap-2">
             {playableSources.length > 0 ? (
               <Link href={watchTogetherUrl(gameId)} className={primaryBtn}>
-                Share / Watch together
+                Watch together
+              </Link>
+            ) : null}
+            {playableSources.length > 0 ? (
+              <Link href={filmRoomTvUrl(gameId)} className={ghostBtn}>
+                Film Room TV
               </Link>
             ) : null}
             <Link href={`/game/${gameId}`} className={ghostBtn}>

@@ -24,6 +24,7 @@ import { canCoachTeam, canEditTeamBranding } from "@/lib/teams";
 import TeamLogoUpload from "@/components/TeamLogoUpload";
 import {
   gameCapUrl,
+  filmRoomTvUrl,
   teamFilmRoomUrl,
   teamGamesUrl,
   teamRosterUrl,
@@ -78,6 +79,8 @@ export default function GameDashboard({
   const [sourceMode, setSourceMode] = useState<SourceMode>("vault");
   const [sourcesKey, setSourcesKey] = useState(0);
   const [userDriveConnected, setUserDriveConnected] = useState(false);
+  const [roomLinkNote, setRoomLinkNote] = useState<string | null>(null);
+  const [copyingRoomLink, setCopyingRoomLink] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -173,6 +176,32 @@ export default function GameDashboard({
     const slug = data.game.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
     downloadCsvFile(`${slug || "game"}-stats.csv`, csv);
   }, [data]);
+
+  const copyRoomLink = useCallback(async () => {
+    if (!data) return;
+    setCopyingRoomLink(true);
+    setRoomLinkNote(null);
+    try {
+      // Keep private games closed — invitees need team/parent access, not link visibility.
+      const path = teamFilmRoomUrl(gameId);
+      const url =
+        typeof window !== "undefined"
+          ? `${window.location.origin}${path}`
+          : path;
+      await navigator.clipboard.writeText(url);
+      setRoomLinkNote(
+        data.game.visibility === "private"
+          ? "Room link copied — invited team members only (game stays private)."
+          : "Room link copied.",
+      );
+    } catch (e) {
+      setRoomLinkNote(
+        e instanceof Error ? e.message : "Could not copy room link.",
+      );
+    } finally {
+      setCopyingRoomLink(false);
+    }
+  }, [data, gameId]);
 
   const taggedPlayers = useMemo(() => {
     if (!data) return [];
@@ -363,6 +392,7 @@ export default function GameDashboard({
               key={`${game.id}-${sourcesKey}`}
               game={game}
               currentUid={currentUid}
+              team={data.team}
               teamRole={data.teamRole}
               showHeader={false}
               showPasteForm={canAttach && sourceMode === "paste"}
@@ -405,10 +435,37 @@ export default function GameDashboard({
             </Link>
             {metrics.sourceCount > 0 ? (
               <Link href={teamFilmRoomUrl(game.id)} className={ghostBtn}>
-                Share / Watch together
+                Watch together
               </Link>
             ) : null}
+            {metrics.sourceCount > 0 ? (
+              <Link href={filmRoomTvUrl(game.id)} className={ghostBtn}>
+                Film Room TV
+              </Link>
+            ) : null}
+            {metrics.sourceCount > 0 ? (
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={copyingRoomLink}
+                onClick={() => void copyRoomLink()}
+              >
+                {copyingRoomLink ? "Copying…" : "Copy room link"}
+              </button>
+            ) : null}
+            {game.teamId ? (
+              <Link href={teamSetupUrl(game.teamId)} className={ghostBtn}>
+                Share with team
+              </Link>
+            ) : (
+              <Link href="/team/new" className={ghostBtn}>
+                Create team to bulk-share
+              </Link>
+            )}
           </div>
+          {roomLinkNote ? (
+            <p className="mt-2 text-[11px] text-emerald-200/90">{roomLinkNote}</p>
+          ) : null}
         </section>
 
         {/* Highlights */}

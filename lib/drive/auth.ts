@@ -94,6 +94,19 @@ export function driveAuthErrorResponse(err: unknown): Response {
       { status: 400 },
     );
   }
+  if (
+    msg === "DRIVE_TOKEN_REFRESH_FAILED" ||
+    msg.startsWith("Drive token refresh failed") ||
+    msg.startsWith("Drive token exchange failed")
+  ) {
+    return Response.json(
+      {
+        error:
+          "Google Drive login expired. In Film Room → My Film, disconnect Drive and connect again, then retry.",
+      },
+      { status: 401 },
+    );
+  }
   if (msg === "GAME_HAS_NO_TEAM" || msg === "GAME_TEAM_MISMATCH") {
     return Response.json(
       {
@@ -105,7 +118,10 @@ export function driveAuthErrorResponse(err: unknown): Response {
   }
   console.error("[drive]", msg);
   return Response.json(
-    { error: "Drive request failed." },
+    {
+      error:
+        "Drive request failed. In Film Room → My Film, reconnect Google Drive, then retry. Prefer YouTube upload for Film Room playback.",
+    },
     { status: 500 },
   );
 }

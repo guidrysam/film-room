@@ -5,6 +5,11 @@ import {
 } from "@/lib/drive/auth";
 import { isAngleSlot } from "@/lib/drive/angle-slots";
 import type { FilmOrganizeKind } from "@/lib/drive/complete-inbox-upload";
+import { appBaseUrlFromRequest } from "@/lib/drive/app-url";
+import { requireVerifiedTeamActor } from "@/lib/firebase-admin";
+import {
+  absoluteFilmRoomUrl,
+} from "@/lib/mac/private-team-game";
 import { completeYouTubeUploadAdmin } from "@/lib/youtube/complete-youtube-upload";
 
 export const runtime = "nodejs";
@@ -22,12 +27,16 @@ function parsePrivacy(
 }
 
 /**
- * After Game Cap uploads a VOD to YouTube, attach it to My Film (or a game)
- * and import Main-angle sidecar marks.
+ * After Game Cap uploads a VOD to YouTube, attach it to My Film (or a private
+ * team game) and import Main-angle sidecar marks.
  *
  * POST /api/mac/complete-youtube-upload
- * Body: { youtubeVideoId, angleSlot, gameId?, fileName?, title?, organizeKind?,
- *         createdByName?, recordedStartTime?, durationSec?, sidecar?, privacyStatus? }
+ * Body: { youtubeVideoId, angleSlot, gameId?, teamId?, driveFileId?, fileName?,
+ *         title?, organizeKind?, createdByName?, recordedStartTime?,
+ *         durationSec?, sidecar?, privacyStatus? }
+ *
+ * Response may include gameId, teamId, filmRoomUrl for Cap Share/QR.
+ * privacyStatus other than unlisted is coerced to unlisted.
  */
 export async function POST(request: Request) {
   try {
@@ -35,6 +44,8 @@ export async function POST(request: Request) {
       youtubeVideoId?: unknown;
       angleSlot?: unknown;
       gameId?: unknown;
+      teamId?: unknown;
+      driveFileId?: unknown;
       fileName?: unknown;
       title?: unknown;
       organizeKind?: unknown;
@@ -49,6 +60,10 @@ export async function POST(request: Request) {
       typeof body?.youtubeVideoId === "string" ? body.youtubeVideoId.trim() : "";
     const gameId =
       typeof body?.gameId === "string" ? body.gameId.trim() : "";
+    const teamId =
+      typeof body?.teamId === "string" ? body.teamId.trim() : "";
+    const driveFileId =
+      typeof body?.driveFileId === "string" ? body.driveFileId.trim() : "";
     if (!youtubeVideoId) {
       return Response.json(
         { error: "youtubeVideoId is required." },
@@ -60,8 +75,21 @@ export async function POST(request: Request) {
     }
 
     let uid: string;
+    let canCoachTeam = false;
     if (gameId) {
       ({ uid } = await requireGameVaultContributor(request, gameId));
+      if (teamId) {
+        try {
+          const actor = await requireVerifiedTeamActor(request, teamId);
+          canCoachTeam = actor.canCoach;
+        } catch {
+          canCoachTeam = false;
+        }
+      }
+    } else if (teamId) {
+      const actor = await requireVerifiedTeamActor(request, teamId);
+      uid = actor.uid;
+      canCoachTeam = actor.canCoach;
     } else {
       uid = await requireBearerUid(request);
     }
@@ -70,7 +98,10 @@ export async function POST(request: Request) {
       uid,
       youtubeVideoId,
       angleSlot: body.angleSlot,
+      canCoachTeam,
       ...(gameId ? { gameId } : {}),
+      ...(teamId ? { teamId } : {}),
+      ...(driveFileId ? { driveFileId } : {}),
       ...(typeof body?.fileName === "string" ? { fileName: body.fileName } : {}),
       ...(typeof body?.title === "string" ? { title: body.title } : {}),
       ...(parseOrganizeKind(body?.organizeKind)
@@ -91,15 +122,34 @@ export async function POST(request: Request) {
         : {}),
     });
 
-    return Response.json({ ok: true, ...result });
+    const appBase = appBaseUrlFromRequest(request);
+    const filmRoomUrl =
+      result.filmRoomPath != null
+        ? absoluteFilmRoomUrl(appBase, result.filmRoomPath)
+        : undefined;
+
+    return Response.json({
+      ok: true,
+      sourceId: result.sourceId,
+      marksImported: result.marksImported,
+      scope: result.scope,
+      ...(result.gameId ? { gameId: result.gameId } : {}),
+      ...(result.teamId ? { teamId: result.teamId } : {}),
+      ...(filmRoomUrl ? { filmRoomUrl } : {}),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (
       msg === "INVALID_ANGLE_SLOT" ||
       msg === "INVALID_YOUTUBE_VIDEO_ID" ||
+      msg === "TEAM_COACH_REQUIRED" ||
+      msg === "TEAM_NOT_FOUND" ||
+      msg === "GAME_NOT_FOUND" ||
       msg.startsWith("Sidecar")
     ) {
-      return Response.json({ error: msg }, { status: 400 });
+      const status =
+        msg === "TEAM_COACH_REQUIRED" || msg === "TEAM_NOT_FOUND" ? 403 : 400;
+      return Response.json({ error: msg }, { status });
     }
     return driveAuthErrorResponse(err);
   }

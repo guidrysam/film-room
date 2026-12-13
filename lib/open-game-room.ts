@@ -1,6 +1,9 @@
 import { ref, set } from "firebase/database";
 import { db } from "@/lib/firebase";
-import type { GameVideoSource } from "@/lib/games";
+import {
+  filterIndexedGameSources,
+  type GameVideoSource,
+} from "@/lib/games";
 import { markRoomHost } from "@/lib/room-host";
 import { gameSourceToVideoAngle, type VideoAngle } from "@/lib/video-angle";
 
@@ -15,12 +18,13 @@ import { gameSourceToVideoAngle, type VideoAngle } from "@/lib/video-angle";
  *
  * Only YouTube-backed sources are playable today; uploads / external URLs are
  * skipped (a later phase adds player adapters).
+ * Soft-hidden sources (`indexVisibility: "hidden"`) are skipped.
  */
 
-/** Convert Game sources to playable angles, preserving labels + offsets. */
+/** Convert indexed Game sources to playable angles, preserving labels + offsets. */
 export function gameSourcesToAngles(sources: GameVideoSource[]): VideoAngle[] {
   const out: VideoAngle[] = [];
-  for (const s of sources) {
+  for (const s of filterIndexedGameSources(sources)) {
     const angle = gameSourceToVideoAngle(s);
     if (angle) out.push(angle);
   }

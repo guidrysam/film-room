@@ -3,19 +3,23 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import GameSourceDetail from "@/components/GameSourceDetail";
+import RestoreFromDrive from "@/components/RestoreFromDrive";
 import YouTubePlaybackIssuePanel from "@/components/YouTubePlaybackIssuePanel";
 import { getYouTubeOAuthAccessToken } from "@/lib/auth-google";
 import {
   addYouTubeSourceToGame,
   canContributeGameSources,
   fetchGameSources,
+  isGameSourceIndexed,
   listGameSourcesByIds,
+  updateGameSourceIndexVisibility,
   updateGameSourceSync,
   updateGameSourceYouTubeMetadata,
   type Game,
   type GameTeamRole,
   type GameVideoSource,
 } from "@/lib/games";
+import type { Team } from "@/lib/teams";
 import {
   syncStatusBadgeClass,
   syncStatusLabel,
@@ -26,7 +30,7 @@ import {
 } from "@/lib/youtube-clock-sync";
 import { gameSourcesToAngles } from "@/lib/open-game-room";
 import { teamFilmRoomRoute } from "@/lib/team-film-room";
-import { gameFilmUrl } from "@/lib/team-routes";
+import { filmRoomTvUrl, gameFilmUrl } from "@/lib/team-routes";
 import { extractYouTubeVideoId } from "@/lib/youtube-id";
 import { setYouTubeVideoEmbeddable } from "@/lib/youtube-embeddable";
 import {
@@ -46,6 +50,8 @@ import {
 export type GameSourcesProps = {
   game: Game;
   currentUid: string;
+  /** Team when the game is team-scoped (restore titles / parent attach). */
+  team?: Team | null;
   /** Team role when the game is team-scoped (enables parent source attach). */
   teamRole?: GameTeamRole | null;
   /** Show the paste-link attach form (default true). */
@@ -116,6 +122,7 @@ function isYouTubeKind(kind: GameVideoSource["kind"]): boolean {
 export default function GameSources({
   game,
   currentUid,
+  team,
   teamRole,
   showPasteForm = true,
   pasteFormPlacement = "bottom",
@@ -149,6 +156,8 @@ export default function GameSources({
   const [repairFixedSourceIds, setRepairFixedSourceIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [showHidden, setShowHidden] = useState(false);
+  const [hidingId, setHidingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -174,6 +183,16 @@ export default function GameSources({
     [sources],
   );
 
+  const hiddenCount = useMemo(
+    () => sources.filter((s) => !isGameSourceIndexed(s)).length,
+    [sources],
+  );
+
+  const visibleSources = useMemo(
+    () => (showHidden ? sources : sources.filter(isGameSourceIndexed)),
+    [sources, showHidden],
+  );
+
   const contributorCount = useMemo(() => {
     const ids = new Set<string>();
     for (const s of sources) {
@@ -181,6 +200,26 @@ export default function GameSources({
     }
     return ids.size;
   }, [sources]);
+
+  const handleToggleIndexVisibility = useCallback(
+    async (source: GameVideoSource) => {
+      if (!canEdit) return;
+      const next = isGameSourceIndexed(source) ? "hidden" : "visible";
+      setHidingId(source.id);
+      try {
+        await updateGameSourceIndexVisibility(game.id, source.id, next);
+        await refresh();
+        onChanged?.();
+      } catch (e) {
+        setError(
+          e instanceof Error ? e.message : "Could not update Film Room visibility.",
+        );
+      } finally {
+        setHidingId(null);
+      }
+    },
+    [canEdit, game.id, refresh, onChanged],
+  );
 
   const isTeamPool = Boolean(game.teamId);
 
@@ -335,6 +374,13 @@ export default function GameSources({
     setOpening(true);
     setError(null);
     router.push(teamFilmRoomRoute(game.id));
+  }, [game.id, playableCount, router]);
+
+  const handleFilmRoomTv = useCallback(() => {
+    if (playableCount === 0) return;
+    setOpening(true);
+    setError(null);
+    router.push(filmRoomTvUrl(game.id));
   }, [game.id, playableCount, router]);
 
   const handleRefreshMetadata = useCallback(
@@ -568,7 +614,27 @@ export default function GameSources({
               className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:bg-white/[0.08] disabled:opacity-40"
               title="Share a synced viewer link"
             >
-              Share / Watch together
+              Watch together
+            </button>
+          ) : null}
+          {playableCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => void handleFilmRoomTv()}
+              disabled={opening}
+              className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+              title="Lean-back TV for invited team members"
+            >
+              Film Room TV
+            </button>
+          ) : null}
+          {canEdit && hiddenCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setShowHidden((v) => !v)}
+              className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-400 transition hover:bg-white/[0.08]"
+            >
+              {showHidden ? "Hide hidden" : `Show hidden (${hiddenCount})`}
             </button>
           ) : null}
         </div>
@@ -596,7 +662,27 @@ export default function GameSources({
               className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:bg-white/[0.08] disabled:opacity-40"
               title="Share a synced viewer link"
             >
-              Share / Watch together
+              Watch together
+            </button>
+          ) : null}
+          {playableCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => void handleFilmRoomTv()}
+              disabled={opening}
+              className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+              title="Lean-back TV for invited team members"
+            >
+              Film Room TV
+            </button>
+          ) : null}
+          {canEdit && hiddenCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setShowHidden((v) => !v)}
+              className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-400 transition hover:bg-white/[0.08]"
+            >
+              {showHidden ? "Hide hidden" : `Show hidden (${hiddenCount})`}
             </button>
           ) : null}
         </div>
@@ -606,8 +692,9 @@ export default function GameSources({
         <p className="mb-2 rounded-md border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 text-[10px] leading-snug text-zinc-400">
           Shared team pool — {sources.length}{" "}
           {sources.length === 1 ? "clip" : "clips"}
-          {contributorCount > 1 ? ` from ${contributorCount} contributors` : ""}.
-          Anyone on the team can use these together in a composite.
+          {contributorCount > 1 ? ` from ${contributorCount} contributors` : ""}
+          {hiddenCount > 0 ? ` · ${hiddenCount} hidden from index` : ""}.
+          Parents host on YouTube; Film Room controls who can open it.
         </p>
       ) : null}
 
@@ -646,9 +733,26 @@ export default function GameSources({
               : "No sources yet. An editor can attach a YouTube video.")}
         </p>
         )
+      ) : visibleSources.length === 0 ? (
+        <p className="rounded-md border border-dashed border-amber-500/20 bg-amber-950/20 px-3 py-3 text-center text-[11px] text-amber-100/80">
+          All clips are hidden from the Film Room index.
+          {canEdit ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => setShowHidden(true)}
+              >
+                Show hidden
+              </button>{" "}
+              to restore one. YouTube files stay on the parent channel.
+            </>
+          ) : null}
+        </p>
       ) : (
         <ul className="space-y-1.5">
-          {sources.map((s) => {
+          {visibleSources.map((s) => {
             const duration = formatDuration(s.durationSec);
             const open = selectedId === s.id;
             const storedIssue = diagnoseFromGameSource(s);
@@ -713,6 +817,42 @@ export default function GameSources({
                     >
                       Open in Drive
                     </a>
+                  ) : null}
+                  {s.driveFileId ? (
+                    <RestoreFromDrive
+                      game={game}
+                      source={s}
+                      team={team}
+                      canEdit={canEdit}
+                      onComplete={onChanged}
+                    />
+                  ) : null}
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                      disabled={hidingId === s.id}
+                      title={
+                        isGameSourceIndexed(s)
+                          ? "Hide from Film Room index, Watch together, and TV. YouTube stays."
+                          : "Show again in Film Room index"
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleToggleIndexVisibility(s);
+                      }}
+                    >
+                      {hidingId === s.id
+                        ? "…"
+                        : isGameSourceIndexed(s)
+                          ? "Hide from Film Room"
+                          : "Show in Film Room"}
+                    </button>
+                  ) : null}
+                  {!isGameSourceIndexed(s) ? (
+                    <span className="rounded-full border border-amber-500/30 bg-amber-950/40 px-1.5 py-0.5 text-[9px] font-semibold text-amber-100/90">
+                      Hidden
+                    </span>
                   ) : null}
                   {s.angleSlot ? (
                     <span className="uppercase tracking-wide text-zinc-400">

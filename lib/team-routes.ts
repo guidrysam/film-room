@@ -71,6 +71,11 @@ export function watchTogetherUrl(gameId: string): string {
   return teamFilmRoomUrl(gameId);
 }
 
+/** Lean-back Film Room TV (same ACL as Watch together; invited members only). */
+export function filmRoomTvUrl(gameId: string): string {
+  return `/game/${gameId}/tv`;
+}
+
 export function gameFilmUrl(gameId: string): string {
   return `/game/${gameId}/review`;
 }
