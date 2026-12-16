@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import TeamAddStreamGames from "@/components/TeamAddStreamGames";
 import { canCoachTeam, listTeamGames, type Team, type TeamClubContext } from "@/lib/teams";
 import type { Game } from "@/lib/games";
+import { teamFilmLabel } from "@/lib/team-film-label";
 import { gameCapUrl } from "@/lib/team-routes";
 
 const panelClass =
@@ -81,12 +82,11 @@ export default function TeamGames({ team, currentUid, club }: TeamGamesProps) {
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-white">
-                  {g.title}
+                  {teamFilmLabel(team.name, g)}
                 </span>
                 <span className="block text-xs text-zinc-500">
-                  {[g.sport, g.date, g.opponent ?? g.awayTeam, g.season]
-                    .filter(Boolean)
-                    .join(" · ") || "Game"}
+                  {[g.opponent ?? g.awayTeam, g.season].filter(Boolean).join(" · ") ||
+                    "Game"}
                 </span>
               </span>
               <div className="flex shrink-0 items-center gap-1.5">

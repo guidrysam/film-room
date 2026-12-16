@@ -35,11 +35,8 @@ function GameReviewPageInner() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center px-4 py-16 text-zinc-50">
         <div className="w-full max-w-sm text-center">
-          <h1 className="mb-3 text-2xl font-semibold text-white">Game Review</h1>
-          <p className="mb-8 text-sm text-zinc-300">
-            Sign in to review synced sources and coach marks on the game
-            timeline.
-          </p>
+          <h1 className="mb-3 text-2xl font-semibold text-white">Film Room</h1>
+          <p className="mb-8 text-sm text-zinc-300">Sign in to Film Room.</p>
           <button
             type="button"
             onClick={() => void signInWithGoogle().catch(() => {})}
@@ -47,8 +44,8 @@ function GameReviewPageInner() {
           >
             Sign in with Google
           </button>
-          <Link href={gameId ? `/game/${gameId}` : "/app"} className={linkBack}>
-            ← {gameId ? "Back to Game" : "Back to dashboard"}
+          <Link href="/" className={linkBack}>
+            ← Film Room
           </Link>
         </div>
       </div>
@@ -74,10 +71,10 @@ function GameReviewPageInner() {
             href={`/game/${gameId}`}
             className="font-medium text-zinc-400 transition hover:text-zinc-100"
           >
-            Game
+            Film
           </Link>
           <span aria-hidden>/</span>
-          <span className="text-zinc-300">Review</span>
+          <span className="text-zinc-300">Watch</span>
         </nav>
         <GameReview
           gameId={gameId}

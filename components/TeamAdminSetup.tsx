@@ -8,6 +8,7 @@ import BackfillEventPersons from "@/components/BackfillEventPersons";
 import RosterImportResultSummary from "@/components/RosterImportResultSummary";
 import TeamDeleteZone from "@/components/TeamDeleteZone";
 import TeamInvites from "@/components/TeamInvites";
+import TeamShareLink from "@/components/TeamShareLink";
 import TeamRosterImport from "@/components/TeamRosterImport";
 import TeamAddToClub from "@/components/TeamAddToClub";
 import {
@@ -109,6 +110,16 @@ export default function TeamAdminSetup({
 
   return (
     <div className="space-y-5">
+      <section className={panelClass}>
+        <h2 className="mb-1 text-sm font-semibold text-white">Team link</h2>
+        <p className="mb-3 text-xs leading-relaxed text-zinc-500">
+          Share this in the team group chat. People who open it join the team
+          and can see its videos. Named invites and who is on the team stay on
+          this page.
+        </p>
+        <TeamShareLink team={teamState} currentUid={currentUid} />
+      </section>
+
       {createSummary ? (
         <RosterImportResultSummary
           result={createSummary}

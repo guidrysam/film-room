@@ -1,27 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import TeamShareLink from "@/components/TeamShareLink";
 import { formatGoogleSignInError, signInWithGoogle, signOutUser } from "@/lib/auth-google";
-import BatchEventInvite from "@/components/BatchEventInvite";
-import { listAccessibleGames } from "@/lib/accessible-games";
+import { listTeamsVisibleViaClubs } from "@/lib/clubs";
+import { compareTeamFilm, teamFilmLabel } from "@/lib/team-film-label";
+import {
+  canCoachTeam,
+  canContributeTeam,
+  canManageTeam,
+  listTeamGames,
+  type Team,
+} from "@/lib/teams";
+import { gameCapUrl, gameFilmUrl, teamFilmRoomUrl, teamSetupUrl } from "@/lib/team-routes";
 import type { Game } from "@/lib/games";
-import { listMyClubs, listTeamsVisibleViaClubs, type Club } from "@/lib/clubs";
-import { clubHubUrl, clubNewUrl, clubsFindUrl } from "@/lib/club-routes";
-import { teamRoleFor, type Team } from "@/lib/teams";
-import { listMyImportBatches, setImportBatchArchived, type ImportBatch } from "@/lib/import-batches";
-import { groupTeamsByImportBatch } from "@/lib/team-batches";
-import { myPlayersUrl, playersListUrl, teamRosterUrl } from "@/lib/team-routes";
-import { resolveYouTubeVideoIdFromPaste } from "@/lib/resolve-youtube-paste";
-import { createQuickReviewGame } from "@/lib/quick-review";
 
-const inputClass =
-  "w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-zinc-50 placeholder:text-zinc-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] focus:border-blue-500/40 focus:outline-none focus:ring-2 focus:ring-blue-500/30";
-
-const primaryBtn =
-  "w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-950/35 transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#030306]";
+const TEAM_KEY = "film-room.selectedTeamId";
 
 const panelClass =
   "rounded-xl border border-white/[0.07] bg-zinc-950/45 p-5 shadow-lg shadow-black/35 ring-1 ring-white/[0.04] backdrop-blur-sm";
@@ -29,51 +25,35 @@ const panelClass =
 const ghostBtn =
   "rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40";
 
+const selectClass =
+  "w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-zinc-50 focus:border-blue-500/40 focus:outline-none focus:ring-2 focus:ring-blue-500/30";
+
 const linkBack =
   "text-sm text-zinc-400 transition hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[#030306] rounded-sm";
 
-const RECENT_GAMES_LIMIT = 6;
-
 export default function DashboardPage() {
   const { user, loading } = useAuth();
-  const router = useRouter();
-  const [url, setUrl] = useState("");
-  const [quickReviewError, setQuickReviewError] = useState<string | null>(null);
-  const [quickReviewStarting, setQuickReviewStarting] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [games, setGames] = useState<Game[]>([]);
-  const [gamesLoading, setGamesLoading] = useState(false);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamsLoading, setTeamsLoading] = useState(false);
-  const [batches, setBatches] = useState<ImportBatch[]>([]);
-  const [clubs, setClubs] = useState<Club[]>([]);
-  const [showArchived, setShowArchived] = useState(false);
-
-  const refreshGames = useCallback(async () => {
-    if (!user) return;
-    setGamesLoading(true);
-    try {
-      setGames(await listAccessibleGames(user.uid, teams));
-    } catch (error) {
-      console.error("[dashboard:games:error]", error);
-    } finally {
-      setGamesLoading(false);
-    }
-  }, [user, teams]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [games, setGames] = useState<Game[]>([]);
+  const [gamesLoading, setGamesLoading] = useState(false);
 
   const refreshTeams = useCallback(async () => {
     if (!user) return;
     setTeamsLoading(true);
     try {
-      const [teamRows, batchRows, clubRows] = await Promise.all([
-        listTeamsVisibleViaClubs(user.uid),
-        listMyImportBatches(user.uid),
-        listMyClubs(user.uid),
-      ]);
-      setTeams(teamRows);
-      setBatches(batchRows);
-      setClubs(clubRows);
+      const rows = await listTeamsVisibleViaClubs(user.uid);
+      setTeams(rows);
+      const saved =
+        typeof window !== "undefined" ? window.localStorage.getItem(TEAM_KEY) : null;
+      setSelectedTeamId((prev) => {
+        if (prev && rows.some((team) => team.id === prev)) return prev;
+        if (saved && rows.some((team) => team.id === saved)) return saved;
+        return rows[0]?.id ?? null;
+      });
     } catch (error) {
       console.error("[dashboard:teams:error]", error);
     } finally {
@@ -82,64 +62,39 @@ export default function DashboardPage() {
   }, [user]);
 
   useEffect(() => {
-    void refreshGames();
-  }, [refreshGames]);
-
-  useEffect(() => {
     void refreshTeams();
   }, [refreshTeams]);
 
-  const archivedBatchIds = useMemo(
-    () => new Set(batches.filter((b) => b.archived).map((b) => b.id)),
-    [batches],
+  useEffect(() => {
+    if (!selectedTeamId || typeof window === "undefined") return;
+    window.localStorage.setItem(TEAM_KEY, selectedTeamId);
+  }, [selectedTeamId]);
+
+  const selectedTeam = useMemo(
+    () => teams.find((team) => team.id === selectedTeamId) ?? null,
+    [teams, selectedTeamId],
   );
 
-  const teamGroups = useMemo(
-    () =>
-      groupTeamsByImportBatch(teams, {
-        archivedBatchIds,
-        showArchived,
-      }),
-    [teams, archivedBatchIds, showArchived],
-  );
-
-  const hasArchivedBatches = archivedBatchIds.size > 0;
-
-  const handleArchiveBatch = useCallback(
-    async (batchId: string, archived: boolean) => {
-      try {
-        await setImportBatchArchived(batchId, archived);
-        await refreshTeams();
-      } catch (error) {
-        console.error("[dashboard:archive-batch:error]", error);
-      }
-    },
-    [refreshTeams],
-  );
-
-  const startQuickReview = async () => {
-    if (!user) {
-      setQuickReviewError("Sign in to start a quick review.");
+  const refreshGames = useCallback(async () => {
+    if (!user || !selectedTeamId) {
+      setGames([]);
       return;
     }
-    setQuickReviewError(null);
-    setQuickReviewStarting(true);
+    setGamesLoading(true);
     try {
-      const result = await resolveYouTubeVideoIdFromPaste(url);
-      if (!result.ok) {
-        setQuickReviewError(result.error);
-        return;
-      }
-      const { gameId } = await createQuickReviewGame(user.uid, result.videoId);
-      router.push(`/game/${gameId}/review`);
-    } catch (err) {
-      setQuickReviewError(
-        err instanceof Error ? err.message : "Could not start review.",
-      );
+      const rows = await listTeamGames(user.uid, selectedTeamId);
+      setGames([...rows].sort(compareTeamFilm));
+    } catch (error) {
+      console.error("[dashboard:games:error]", error);
+      setGames([]);
     } finally {
-      setQuickReviewStarting(false);
+      setGamesLoading(false);
     }
-  };
+  }, [user, selectedTeamId]);
+
+  useEffect(() => {
+    void refreshGames();
+  }, [refreshGames]);
 
   if (loading) {
     return (
@@ -157,10 +112,10 @@ export default function DashboardPage() {
             Film Room
           </p>
           <h1 className="mb-3 text-2xl font-semibold tracking-tight text-white">
-            Dashboard
+            Sign in
           </h1>
           <p className="mb-8 text-sm leading-relaxed text-zinc-300">
-            Sign in with Google to open your teams, games, and reviews.
+            Sign in, pick your team, and the videos you can watch show up.
           </p>
           <button
             type="button"
@@ -198,7 +153,11 @@ export default function DashboardPage() {
     );
   }
 
-  const recentGames = games.slice(0, RECENT_GAMES_LIMIT);
+  const canShare = selectedTeam ? canManageTeam(selectedTeam, user.uid) : false;
+  const canAdd = selectedTeam ? canContributeTeam(selectedTeam, user.uid) : false;
+  const canSettings = selectedTeam
+    ? canCoachTeam(selectedTeam, user.uid) || canManageTeam(selectedTeam, user.uid)
+    : false;
 
   return (
     <div className="min-h-screen px-4 py-10 text-zinc-50">
@@ -206,37 +165,21 @@ export default function DashboardPage() {
         <div className="mb-8 flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.06] pb-6">
           <div>
             <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-400">
-              Film Room Sports
+              Film Room
             </p>
             <h1 className="text-xl font-semibold tracking-tight text-white">
-              What do you want to work on today?
+              Shared
             </h1>
-            <p className="mt-1 text-sm text-zinc-500">
-              Start with{" "}
-              <Link href="/app/film" className="text-blue-300 hover:underline">
-                My Film
-              </Link>{" "}
-              for uploads — teams and roster are for organizing later.
+            <p className="mt-1 text-sm text-zinc-400">
+              Watch, mark, and create highlights.
             </p>
           </div>
-            <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-2 text-xs">
+            <Link href="/" className={ghostBtn}>
+              Film Room
+            </Link>
             <Link href="/app/film" className={ghostBtn}>
               My Film
-            </Link>
-            <a href="#my-teams" className={ghostBtn}>
-              My Teams
-            </a>
-            <Link href={myPlayersUrl()} className={ghostBtn}>
-              My kids
-            </Link>
-            <Link href={playersListUrl()} className={ghostBtn}>
-              Your players
-            </Link>
-            <Link href="/app/privacy" className={ghostBtn}>
-              Privacy
-            </Link>
-            <Link href="/library" className={ghostBtn}>
-              Library
             </Link>
             <button
               type="button"
@@ -249,264 +192,122 @@ export default function DashboardPage() {
         </div>
 
         <section className={`${panelClass} mb-6`}>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <p
-              id="my-teams"
-              className="text-xs font-semibold uppercase tracking-wide text-zinc-400"
+          <label
+            htmlFor="team-select"
+            className="mb-2 block text-xs font-semibold uppercase tracking-wide text-zinc-400"
+          >
+            Team
+          </label>
+          {teamsLoading ? (
+            <p className="text-sm text-zinc-400">Loading teams…</p>
+          ) : teams.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-4 py-5 text-sm text-zinc-400">
+              <p>You are not on a team yet.</p>
+              <p className="mt-2">
+                Open a join link from your group chat, or{" "}
+                <Link href="/team/new" className="text-blue-300 hover:underline">
+                  create a team
+                </Link>
+                .
+              </p>
+            </div>
+          ) : (
+            <select
+              id="team-select"
+              value={selectedTeamId ?? ""}
+              onChange={(event) => setSelectedTeamId(event.target.value)}
+              className={selectClass}
             >
-              My Teams
-            </p>
-            <div className="flex items-center gap-2">
-              {hasArchivedBatches ? (
-                <button
-                  type="button"
-                  onClick={() => setShowArchived((v) => !v)}
-                  className="text-xs font-medium text-zinc-400 transition hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-sm"
-                >
-                  {showArchived ? "Hide archived" : "Show archived"}
-                </button>
+              {teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {selectedTeam ? (
+            <div className="mt-4 flex flex-wrap items-start gap-3">
+              {canShare ? (
+                <TeamShareLink team={selectedTeam} currentUid={user.uid} />
               ) : null}
+              {canAdd ? (
+                <Link
+                  href={gameCapUrl({ teamId: selectedTeam.id })}
+                  className={ghostBtn}
+                >
+                  Add video
+                </Link>
+              ) : null}
+              {canSettings ? (
+                <Link href={teamSetupUrl(selectedTeam.id)} className={ghostBtn}>
+                  Team settings
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
+        {selectedTeam ? (
+          <section className={panelClass}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
+                Videos
+              </p>
               <button
                 type="button"
-                onClick={() => void refreshTeams()}
-                className="text-xs font-medium text-zinc-400 transition hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-sm"
+                onClick={() => void refreshGames()}
+                className="text-xs font-medium text-zinc-400 transition hover:text-blue-300"
               >
                 Refresh
               </button>
-              <Link href="/team/new" className={ghostBtn}>
-                Create team
-              </Link>
             </div>
-          </div>
-          {teamsLoading ? (
-            <p className="text-sm text-zinc-400">Loading teams…</p>
-          ) : teamGroups.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-4 py-5 text-center text-sm text-zinc-400">
-              {showArchived
-                ? "No archived events."
-                : teams.length === 0
-                  ? (
-                    <>
-                      Teams are opt-in.{" "}
-                      <Link href="/team/new" className="text-blue-300 hover:underline">
-                        Create a team
-                      </Link>{" "}
-                      or join with an invite link for bulk access to games and
-                      rooms. Film still lives in{" "}
-                      <Link href="/app/film" className="text-blue-300 hover:underline">
-                        My Film
-                      </Link>{" "}
-                      without a team.
-                    </>
-                  )
-                  : "All events are archived. Use Show archived to view them."}
-            </p>
-          ) : (
-            <div className="space-y-4">
-              {teamGroups.map((group) => (
-                <div key={group.key}>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                      {group.label}
-                      {group.archived ? (
-                        <span className="ml-2 normal-case text-zinc-600">
-                          (archived)
-                        </span>
-                      ) : null}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      {user?.uid && group.teams.length > 0 ? (
-                        <>
-                          <BatchEventInvite
-                            teams={group.teams}
-                            eventLabel={group.label}
-                            currentUid={user.uid}
-                            role="coach"
-                          />
-                          <BatchEventInvite
-                            teams={group.teams}
-                            eventLabel={group.label}
-                            currentUid={user.uid}
-                            role="parent"
-                          />
-                        </>
-                      ) : null}
-                      {group.importBatchId &&
-                      user?.uid &&
-                      batches.some((b) => b.id === group.importBatchId) ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleArchiveBatch(
-                              group.importBatchId!,
-                              !group.archived,
-                            )
-                          }
-                          className="text-[10px] font-medium text-zinc-500 transition hover:text-zinc-300"
-                        >
-                          {group.archived ? "Restore event" : "Archive event"}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                  <ul className="space-y-2">
-                    {group.teams.map((t) => {
-                      const role = user ? teamRoleFor(t, user.uid) : null;
-                      return (
-                        <li key={t.id}>
-                          <Link
-                            href={teamRosterUrl(t.id)}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-zinc-950/50 px-3 py-2.5 transition hover:border-white/15 hover:bg-white/[0.04]"
-                          >
-                            <span className="min-w-0">
-                              <span className="block truncate text-sm font-medium text-white">
-                                {t.programName ?? t.name}
-                              </span>
-                              <span className="block text-xs text-zinc-500">
-                                {[t.sport, role].filter(Boolean).join(" · ")}
-                              </span>
-                            </span>
-                            <span className="shrink-0 text-zinc-500" aria-hidden>
-                              →
-                            </span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {clubs.length > 0 || !teamsLoading ? (
-          <section className={`${panelClass} mb-6`}>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                Clubs (optional)
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Link href={clubsFindUrl()} className={ghostBtn}>
-                  Find a club
-                </Link>
-                <Link href={clubNewUrl()} className={ghostBtn}>
-                  Create club
-                </Link>
-              </div>
-            </div>
-            {clubs.length === 0 ? (
-              <p className="text-xs text-zinc-500">
-                Clubs group multiple teams. Most people only need My Teams.
+            {gamesLoading ? (
+              <p className="text-sm text-zinc-400">Loading videos…</p>
+            ) : games.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-4 py-6 text-center text-sm text-zinc-400">
+                No videos for {selectedTeam.name} yet.
               </p>
             ) : (
               <ul className="space-y-2">
-                {clubs.map((club) => (
-                  <li key={club.id}>
-                    <Link
-                      href={clubHubUrl(club.id)}
-                      className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm hover:bg-white/[0.04]"
+                {games.map((game) => {
+                  const hasVideo = (game.sourceIds?.length ?? 0) > 0;
+                  const opponent = game.opponent ?? game.awayTeam;
+                  return (
+                    <li
+                      key={game.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-zinc-950/50 px-3 py-2.5"
                     >
-                      <span className="font-medium text-zinc-100">
-                        {club.name}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-white">
+                          {teamFilmLabel(selectedTeam.name, game)}
+                        </span>
+                        {opponent || !hasVideo ? (
+                          <span className="block text-xs text-zinc-500">
+                            {[opponent, hasVideo ? null : "No video yet"]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        ) : null}
                       </span>
-                      <span className="text-xs text-zinc-500">Open →</span>
-                    </Link>
-                  </li>
-                ))}
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <Link href={teamFilmRoomUrl(game.id)} className={ghostBtn}>
+                          Watch room
+                        </Link>
+                        <Link href={gameFilmUrl(game.id)} className={ghostBtn}>
+                          Mark
+                        </Link>
+                        <Link href={`/game/${game.id}/reel`} className={ghostBtn}>
+                          Highlights
+                        </Link>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
         ) : null}
-
-        {/* Recent games */}
-        <section className={`${panelClass} mb-6`}>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
-              Recent games
-            </p>
-            <button
-              type="button"
-              onClick={() => void refreshGames()}
-              className="text-xs font-medium text-zinc-400 transition hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-sm"
-            >
-              Refresh
-            </button>
-          </div>
-          {gamesLoading ? (
-            <p className="text-sm text-zinc-400">Loading games…</p>
-          ) : recentGames.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-4 py-6 text-center text-sm text-zinc-400">
-              No games yet. Open a team and add a video to start your first game.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {recentGames.map((g) => (
-                <li key={g.id}>
-                  <Link
-                    href={`/game/${g.id}`}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-zinc-950/50 px-3 py-2.5 transition hover:border-white/15 hover:bg-white/[0.04]"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-white">
-                        {g.title}
-                      </span>
-                      <span className="block text-xs text-zinc-500">
-                        {[g.sport, g.date].filter(Boolean).join(" · ") ||
-                          "Game"}
-                      </span>
-                    </span>
-                    <span className="shrink-0 rounded-md border border-blue-500/40 bg-blue-950/40 px-2.5 py-1 text-xs font-medium text-blue-100">
-                      Open Game
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* Quick review */}
-        <section className={panelClass}>
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-            Quick review
-          </p>
-          <p className="mb-3 text-xs text-zinc-500">
-            Paste a YouTube link to start a temporary review — nothing to set up.
-          </p>
-          <input
-            type="text"
-            placeholder="Paste YouTube link"
-            value={url}
-            onChange={(e) => {
-              setUrl(e.target.value);
-              if (quickReviewError) setQuickReviewError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !quickReviewStarting) {
-                void startQuickReview();
-              }
-            }}
-            className={`${inputClass} mb-2`}
-          />
-          {quickReviewError ? (
-            <p className="mb-3 text-xs text-rose-400">{quickReviewError}</p>
-          ) : (
-            <div className="mb-3" />
-          )}
-          <button
-            type="button"
-            onClick={() => void startQuickReview()}
-            disabled={quickReviewStarting || !url.trim()}
-            className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-60`}
-          >
-            {quickReviewStarting ? "Starting…" : "Start review"}
-          </button>
-        </section>
-
-        <Link href="/" className={`${linkBack} mt-12 inline-block`}>
-          ← Home
-        </Link>
       </div>
     </div>
   );

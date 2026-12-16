@@ -46,7 +46,7 @@ import { formatGameCapMogoDisplayName } from "@/lib/youtube/mogo-match";
 import ShareFilmWithCoach from "@/components/ShareFilmWithCoach";
 import InviteCoachToFilm from "@/components/InviteCoachToFilm";
 import SharedFilmWithMe from "@/components/SharedFilmWithMe";
-import { clubsFindUrl } from "@/lib/club-routes";
+import { teamFilmRoomUrl } from "@/lib/team-routes";
 
 const panelClass =
   "rounded-xl border border-white/[0.07] bg-zinc-950/45 p-5 shadow-lg shadow-black/35 ring-1 ring-white/[0.04]";
@@ -385,68 +385,90 @@ export default function MyFilmPage() {
     }
   };
 
-  const openReview = async (source: FilmSource) => {
-    if (!user) return;
-    if (source.reviewGameId) {
-      router.push(`/game/${source.reviewGameId}/review`);
-      return;
-    }
+  const ensurePlayableGame = async (source: FilmSource): Promise<string> => {
+    if (!user) throw new Error("Sign in to open this video.");
+    const existing = source.gameId || source.reviewGameId;
+    if (existing) return existing;
     const ytId = source.youtubeVideoId || source.videoId;
     const isYoutube = source.kind === "youtube" || Boolean(ytId);
     if (!isYoutube && !source.driveFileId) {
-      setError("This item has no playable source.");
+      throw new Error("This item has no playable source.");
+    }
+    const title =
+      formatGameCapMogoDisplayName(source.label || "") ||
+      source.label ||
+      (source.organizeKind === "practice" ? "Practice" : "My Film");
+    const gameId = await createGame(user.uid, { title });
+    if (isYoutube && ytId) {
+      await addGameSourceFromYouTubeUpload(gameId, user.uid, {
+        videoId: ytId,
+        label: formatGameCapMogoDisplayName(source.label) || source.label,
+        youtubePrivacyStatus: "unlisted",
+        ...(source.recordedStartTime
+          ? { recordedStartTime: source.recordedStartTime }
+          : {}),
+        ...(typeof source.durationSec === "number"
+          ? { durationSec: source.durationSec }
+          : {}),
+      });
+    } else {
+      const slot = isAngleSlot(source.angleSlot) ? source.angleSlot : "main";
+      await addGameSourceFromDriveUpload(gameId, user.uid, {
+        driveFileId: source.driveFileId!,
+        label: formatGameCapMogoDisplayName(source.label) || source.label,
+        angleSlot: slot,
+        ...(source.recordedStartTime
+          ? { recordedStartTime: source.recordedStartTime }
+          : {}),
+        ...(typeof source.durationSec === "number"
+          ? { durationSec: source.durationSec }
+          : {}),
+      });
+    }
+    await setFilmSourceReviewGame(user.uid, source.id, gameId);
+    try {
+      const { copyInboxMarksToGame } = await import(
+        "@/lib/copy-inbox-marks-to-game"
+      );
+      await copyInboxMarksToGame({
+        uid: user.uid,
+        filmSourceId: source.id,
+        gameId,
+      });
+    } catch {
+      // Room still opens; marks may be imported later via sidecar tools.
+    }
+    return gameId;
+  };
+
+  const filmDestination = (
+    gameId: string,
+    destination: "review" | "room" | "reel",
+  ): string => {
+    if (destination === "room") return teamFilmRoomUrl(gameId);
+    if (destination === "reel") return `/game/${gameId}/reel`;
+    return `/game/${gameId}/review`;
+  };
+
+  const openFromFilm = async (
+    source: FilmSource,
+    destination: "review" | "room" | "reel",
+  ) => {
+    if (!user) return;
+    const existing = source.gameId || source.reviewGameId;
+    if (existing) {
+      router.push(filmDestination(existing, destination));
       return;
     }
     setBusyId(source.id);
     setError(null);
     try {
-      const title =
-        formatGameCapMogoDisplayName(source.label || "") ||
-        source.label ||
-        (source.organizeKind === "practice" ? "Practice" : "My Film");
-      const gameId = await createGame(user.uid, { title });
-      if (isYoutube && ytId) {
-        await addGameSourceFromYouTubeUpload(gameId, user.uid, {
-          videoId: ytId,
-          label: formatGameCapMogoDisplayName(source.label) || source.label,
-          youtubePrivacyStatus: "unlisted",
-          ...(source.recordedStartTime
-            ? { recordedStartTime: source.recordedStartTime }
-            : {}),
-          ...(typeof source.durationSec === "number"
-            ? { durationSec: source.durationSec }
-            : {}),
-        });
-      } else {
-        const slot = isAngleSlot(source.angleSlot) ? source.angleSlot : "main";
-        await addGameSourceFromDriveUpload(gameId, user.uid, {
-          driveFileId: source.driveFileId!,
-          label: formatGameCapMogoDisplayName(source.label) || source.label,
-          angleSlot: slot,
-          ...(source.recordedStartTime
-            ? { recordedStartTime: source.recordedStartTime }
-            : {}),
-          ...(typeof source.durationSec === "number"
-            ? { durationSec: source.durationSec }
-            : {}),
-        });
-      }
-      await setFilmSourceReviewGame(user.uid, source.id, gameId);
-      try {
-        const { copyInboxMarksToGame } = await import(
-          "@/lib/copy-inbox-marks-to-game"
-        );
-        await copyInboxMarksToGame({
-          uid: user.uid,
-          filmSourceId: source.id,
-          gameId,
-        });
-      } catch {
-        // Review still opens; marks may be imported later via sidecar tools.
-      }
-      router.push(`/game/${gameId}/review`);
+      const gameId = await ensurePlayableGame(source);
+      router.push(filmDestination(gameId, destination));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not open review.");
+      setError(
+        e instanceof Error ? e.message : "Could not open this video.",
+      );
       setBusyId(null);
     }
   };
@@ -632,13 +654,25 @@ export default function MyFilmPage() {
           type="button"
           className={primaryBtn}
           disabled={busyId === source.id}
-          onClick={() => void openReview(source)}
+          onClick={() => void openFromFilm(source, "room")}
         >
-          {busyId === source.id
-            ? "Opening…"
-            : source.reviewGameId
-              ? "Continue review"
-              : "Review"}
+          {busyId === source.id ? "Opening…" : "Watch room"}
+        </button>
+        <button
+          type="button"
+          className={ghostBtn}
+          disabled={busyId === source.id}
+          onClick={() => void openFromFilm(source, "review")}
+        >
+          Mark
+        </button>
+        <button
+          type="button"
+          className={ghostBtn}
+          disabled={busyId === source.id}
+          onClick={() => void openFromFilm(source, "reel")}
+        >
+          Highlights
         </button>
         {user ? (
           <ShareFilmWithCoach
@@ -696,18 +730,16 @@ export default function MyFilmPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-white">
             My Film
           </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Upload and gather film here. Invite a coach by email so they get
-            your library in their Film Room, or share a tagged clip onto a club
-            team.{" "}
-            <Link href={clubsFindUrl()} className="text-blue-300 hover:underline">
-              Find a club
-            </Link>
-          </p>
+          <p className="mt-1 text-sm text-zinc-400">Share your videos.</p>
         </div>
-        <Link href="/app" className={linkBack}>
-          Dashboard
-        </Link>
+        <div className="flex flex-col items-end gap-2 text-sm">
+          <Link href="/" className={linkBack}>
+            Film Room
+          </Link>
+          <Link href="/app" className={linkBack}>
+            Shared
+          </Link>
+        </div>
       </div>
 
       <div className="space-y-5">

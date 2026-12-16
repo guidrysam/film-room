@@ -32,6 +32,7 @@ import {
   teamStatsUrl,
 } from "@/lib/team-routes";
 import { getUserDrivePublic } from "@/lib/film-sources";
+import { teamFilmLabel } from "@/lib/team-film-label";
 
 export type GameDashboardProps = {
   gameId: string;
@@ -222,7 +223,7 @@ export default function GameDashboard({
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <p className="text-sm text-rose-200">{error ?? "Game not found."}</p>
         <Link href="/app" className={`${ghostBtn} mt-4 inline-block`}>
-          ← Dashboard
+          ← Teams
         </Link>
       </div>
     );
@@ -238,20 +239,17 @@ export default function GameDashboard({
           <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-400">
             Game
           </p>
-          <h1 className="text-xl font-semibold text-white">{game.title}</h1>
+          <h1 className="text-xl font-semibold text-white">
+            {team ? teamFilmLabel(team.name, game) : game.title}
+          </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            {[
-              game.opponent ?? game.awayTeam,
-              game.date,
-              team?.name,
-              game.sport,
-            ]
+            {[game.opponent ?? game.awayTeam, game.sport]
               .filter(Boolean)
               .join(" · ") || "Film Room game"}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link href="/app" className={ghostBtn}>
-              ← Dashboard
+              ← Teams
             </Link>
             {team ? (
               <>

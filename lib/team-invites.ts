@@ -96,6 +96,32 @@ export function isInviteExpired(invite: TeamInvite): boolean {
   return invite.expiresAt.toMillis() < Date.now();
 }
 
+/** Stable group-chat link. Anyone with it joins the team as a parent. */
+export const SHAREABLE_TEAM_LINK_LABEL = "Group chat";
+
+/**
+ * Reuse the active group-chat link, or create one that stays valid until
+ * an admin turns it off.
+ */
+export async function ensureShareableTeamLink(
+  team: Team,
+  createdBy: string,
+): Promise<string> {
+  const invites = await listTeamInvites(team.id);
+  const existing = invites.find(
+    (invite) =>
+      invite.label === SHAREABLE_TEAM_LINK_LABEL &&
+      invite.role === "parent" &&
+      invite.active &&
+      !isInviteExpired(invite),
+  );
+  if (existing) return existing.code;
+  return createTeamInvite(team, createdBy, "parent", {
+    label: SHAREABLE_TEAM_LINK_LABEL,
+    expiresInDays: 0,
+  });
+}
+
 export async function createTeamInvite(
   team: Team,
   createdBy: string,

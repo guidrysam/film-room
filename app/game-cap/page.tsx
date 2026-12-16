@@ -28,11 +28,11 @@ import {
   type Team,
   type TeamClubContext,
 } from "@/lib/teams";
+import { teamFilmLabel } from "@/lib/team-film-label";
 import { gameCapUrl, teamSetupUrl } from "@/lib/team-routes";
 import { loadUserPrivacySettings } from "@/lib/user-privacy-settings";
 import { getUserDrivePublic } from "@/lib/film-sources";
 import SportSelect from "@/components/SportSelect";
-import { sportLabel } from "@/lib/sports";
 
 const linkBack =
   "text-sm text-zinc-400 transition hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[#030306] rounded-sm";
@@ -449,17 +449,11 @@ function GameCapPageInner() {
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-white">
-                      {g.title}
+                      {teamFilmLabel(selectedTeam?.name ?? "", g)}
                     </span>
                     <span className="block text-xs text-zinc-500">
-                      {[
-                        g.sport ? sportLabel(g.sport) : null,
-                        g.date,
-                        g.opponent ?? g.awayTeam,
-                        g.season,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || "Game"}
+                      {[g.opponent ?? g.awayTeam, g.season].filter(Boolean).join(" · ") ||
+                        "Game"}
                     </span>
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">

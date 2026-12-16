@@ -55,6 +55,7 @@ import {
 } from "@/lib/highlight-draft";
 import { gameSourceToVideoAngle } from "@/lib/video-angle";
 import { filmRoomTvUrl, gameCapUrl, watchTogetherUrl } from "@/lib/team-routes";
+import { teamFilmLabel } from "@/lib/team-film-label";
 import AngleMatchSync from "@/components/AngleMatchSync";
 import MatchScoreboardOverlay from "@/components/MatchScoreboardOverlay";
 import VideoTransport from "@/components/VideoTransport";
@@ -1176,9 +1177,11 @@ export default function GameReview({
             <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-400">
               Film
             </p>
-            <h1 className="text-xl font-semibold text-white">{game.title}</h1>
+            <h1 className="text-xl font-semibold text-white">
+              {team ? teamFilmLabel(team.name, game) : game.title}
+            </h1>
             <p className="mt-1 text-sm text-zinc-400">
-              {[game.sport, game.date, game.opponent ?? game.awayTeam]
+              {[game.sport, game.opponent ?? game.awayTeam]
                 .filter(Boolean)
                 .join(" · ") || "Tag, sync, and watch angles"}
             </p>
